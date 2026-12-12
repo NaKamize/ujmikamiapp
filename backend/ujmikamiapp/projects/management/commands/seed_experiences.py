@@ -17,9 +17,9 @@ EXPERIENCES_DATA = [
         'period': 'October 2026 – Present',
         'location': 'Brno, Czech Republic',
         'description': (
-            'I specialize in AI solutions, focusing on integrating large language models'
-            'and retrieval-augmented generation into practical applications.'
-            'I work with Langfuse for managing and monitoring AI workflows, and I am deeply'
+            'I specialize in AI solutions, focusing on integrating large language models '
+            'and retrieval-augmented generation into practical applications. '
+            'I work with Langfuse for managing and monitoring AI workflows, and I am deeply '
             'involved in prompt engineering to optimize model performance.'
         ),
         'current': True,

@@ -68,6 +68,7 @@ class ProjectAPITestCase(TestCase):
 class WorkExperienceAPITestCase(TestCase):
     def setUp(self):
         self.client = APIClient()
+        WorkExperience.objects.all().delete()
         self.recent = WorkExperience.objects.create(
             company='Honeywell',
             role='Software Engineer I',
