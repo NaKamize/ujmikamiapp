@@ -20,6 +20,10 @@ The project can be run with **Docker Compose**, while its Azure infrastructure i
 
 ## AI document embeddings
 
-The FastAPI Docker build runs `python ingest.py --precompute` to save the portfolio text and BGE-M3 vectors in `/opt/portfolio-embeddings.json`. This step works without Chroma or an LLM endpoint. At startup, the service loads these vectors into Chroma. It still loads the embedding model to process incoming questions.
+The FastAPI service uses [multilingual-E5-small INT8](https://huggingface.co/Xenova/multilingual-e5-small) on CPU through ONNX Runtime. It prefixes questions with `query: ` and document sections with `passage: `, then normalizes each 384-dimensional vector. The tokenizer limits each input to 512 tokens.
 
-After editing Markdown files in `fastapi-ai/data`, run `docker compose up --build fastapi-ai` to refresh the image. When the file is missing, the text changes, or the configured model differs, the service computes fresh vectors at startup. Running from source without `EMBEDDINGS_FILE` uses that same fallback.
+The Docker build downloads the pinned tokenizer and ONNX model, then runs `python ingest.py --precompute` without network access. At startup the service loads the model from the image and seeds Chroma from `/opt/portfolio-embeddings.json`. Questions are embedded locally.
+
+After editing Markdown files in `fastapi-ai/data`, run `docker compose up --build fastapi-ai` to refresh the image. If the vector file is missing or the model version or texts differ, startup recomputes the vectors. The model revision is pinned in `fastapi-ai/services/e5_model.py` and replaces the old `EMBEDDING_MODEL` setting.
+
+When running from source, the first start downloads the model into the Hugging Face cache. To populate the cache ahead of time, run `python services/e5_model.py` from `fastapi-ai` with the service dependencies installed.

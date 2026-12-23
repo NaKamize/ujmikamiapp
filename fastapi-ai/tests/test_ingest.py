@@ -46,7 +46,7 @@ async def test_changed_text_is_embedded_again(portfolio):
 
 async def test_changed_model_invalidates_vectors(portfolio, monkeypatch):
     await ingest.precompute_embeddings()
-    monkeypatch.setattr(ingest.settings, "embedding_model", "other-model")
+    monkeypatch.setattr(ingest, "MODEL_ID", "other-model")
     await ingest.run_ingest()
     assert ingest.embedding_service.embed_documents.await_count == 2
 

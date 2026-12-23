@@ -11,6 +11,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from config.logging import configure_logging
 from config.settings import settings
 from services.chroma_service import chroma_service
+from services.e5_model import MODEL_ID
 from services.embedding_service import embedding_service
 
 logger = logging.getLogger(__name__)
@@ -65,7 +66,7 @@ async def precompute_embeddings() -> None:
     chunks = split_documents(load_documents())
     texts = [chunk.page_content for chunk in chunks]
     vectors = await embedding_service.embed_documents(texts)
-    data = {"model": settings.embedding_model, "texts": texts, "vectors": vectors}
+    data = {"model": MODEL_ID, "texts": texts, "vectors": vectors}
     path.write_text(json.dumps(data), encoding="utf-8")
     logger.info("Saved %d document vectors to %s", len(vectors), path)
 
@@ -75,7 +76,7 @@ async def get_document_vectors(texts: list[str]) -> list[list[float]]:
     if path is not None and path.is_file():
         data = json.loads(path.read_text(encoding="utf-8"))
         # Local development can mount newer Markdown files over the built image.
-        if data["model"] == settings.embedding_model and data["texts"] == texts:
+        if data["model"] == MODEL_ID and data["texts"] == texts:
             logger.info("Using precomputed document vectors from %s", path)
             return data["vectors"]
 

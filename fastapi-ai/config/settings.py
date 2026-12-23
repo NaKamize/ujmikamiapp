@@ -19,7 +19,6 @@ class Settings(BaseSettings):
     chroma_ssl: bool = False
     chroma_collection_name: str = "portfolio_projects"
 
-    embedding_model: str = "BAAI/bge-m3"
     embeddings_file: Path | None = None
 
     llm_provider: str = "ollama"

@@ -94,9 +94,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install Python dependencies (CPU-only torch, matches Dockerfile)
+      - name: Install Python dependencies
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements-dev.txt
 
       - name: Lint (ruff)
