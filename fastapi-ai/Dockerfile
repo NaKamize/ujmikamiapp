@@ -8,10 +8,20 @@ WORKDIR /app
 
 COPY requirements.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install torch --index-url https://download.pytorch.org/whl/cpu \
-    && pip install -r requirements.txt
+    pip install -r requirements.txt
 
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-m3')"
+# Cache only the pinned INT8 model and tokenizer. Runtime must work offline.
+COPY services/e5_model.py services/e5_model.py
+RUN HF_HUB_DISABLE_XET=1 python services/e5_model.py
+ENV HF_HUB_OFFLINE=1
+
+# Keep the vectors outside /app because Docker Compose mounts the source there.
+ENV EMBEDDINGS_FILE=/opt/portfolio-embeddings.json
+COPY config/ config/
+COPY services/ services/
+COPY data/ data/
+COPY ingest.py .
+RUN --network=none python ingest.py --precompute
 
 COPY . .
 

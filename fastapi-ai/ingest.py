@@ -1,4 +1,6 @@
+import argparse
 import asyncio
+import json
 import logging
 import uuid
 from pathlib import Path
@@ -9,6 +11,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from config.logging import configure_logging
 from config.settings import settings
 from services.chroma_service import chroma_service
+from services.e5_model import MODEL_ID
 from services.embedding_service import embedding_service
 
 logger = logging.getLogger(__name__)
@@ -22,7 +25,7 @@ CATEGORY_OVERRIDES = {
 
 def load_documents():
     loader = DirectoryLoader(str(DATA_DIR), glob="**/*.md", loader_cls=TextLoader)
-    return loader.load()
+    return sorted(loader.load(), key=lambda document: document.metadata["source"])
 
 
 def infer_document_category(document):
@@ -54,20 +57,43 @@ def split_documents(documents):
     return chunks
 
 
+async def precompute_embeddings() -> None:
+    """Save document vectors during the Docker build without contacting Chroma."""
+    path = settings.embeddings_file
+    if path is None:
+        raise ValueError("Set EMBEDDINGS_FILE before running --precompute")
+
+    chunks = split_documents(load_documents())
+    texts = [chunk.page_content for chunk in chunks]
+    vectors = await embedding_service.embed_documents(texts)
+    data = {"model": MODEL_ID, "texts": texts, "vectors": vectors}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    logger.info("Saved %d document vectors to %s", len(vectors), path)
+
+
+async def get_document_vectors(texts: list[str]) -> list[list[float]]:
+    path = settings.embeddings_file
+    if path is not None and path.is_file():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        # Local development can mount newer Markdown files over the built image.
+        if data["model"] == MODEL_ID and data["texts"] == texts:
+            logger.info("Using precomputed document vectors from %s", path)
+            return data["vectors"]
+
+    logger.info("No matching precomputed vectors. Embedding %d chunks", len(texts))
+    return await embedding_service.embed_documents(texts)
+
+
 async def run_ingest() -> None:
-    """Embed data/*.md and (re)seed the Chroma collection."""
-    documents = load_documents()
-    logger.info("Loaded %d document(s) from %s", len(documents), DATA_DIR)
-
-    chunks = split_documents(documents)
-    logger.info("Split into %d chunk(s)", len(chunks))
-
-    vectors = await embedding_service.embed_documents([chunk.page_content for chunk in chunks])
+    """Seed Chroma with the current documents and their matching vectors."""
+    chunks = split_documents(load_documents())
+    texts = [chunk.page_content for chunk in chunks]
+    vectors = await get_document_vectors(texts)
 
     await chroma_service.reseed_collection(
         collection_name=settings.chroma_collection_name,
         ids=[str(uuid.uuid4()) for _ in chunks],
-        documents=[chunk.page_content for chunk in chunks],
+        documents=texts,
         embeddings=vectors,
         metadatas=[chunk.metadata for chunk in chunks],
     )
@@ -76,4 +102,10 @@ async def run_ingest() -> None:
 
 if __name__ == "__main__":
     configure_logging()
-    asyncio.run(run_ingest())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--precompute", action="store_true", help="Save document embeddings instead of seeding Chroma")
+    args = parser.parse_args()
+    if args.precompute:
+        asyncio.run(precompute_embeddings())
+    else:
+        asyncio.run(run_ingest())

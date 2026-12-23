@@ -1,18 +1,6 @@
 import chromadb
-import langchain_huggingface
 import langchain_ollama
 import langchain_openai
-
-
-class _FakeEmbeddings:
-    def __init__(self, *args, **kwargs):
-        pass
-
-    async def aembed_query(self, text):
-        raise RuntimeError("HuggingFaceEmbeddings.aembed_query must be mocked per-test")
-
-    async def aembed_documents(self, texts):
-        raise RuntimeError("HuggingFaceEmbeddings.aembed_documents must be mocked per-test")
 
 
 class _FakeChatOllama:
@@ -76,7 +64,6 @@ class _FakeEphemeralClient:
         raise RuntimeError("chromadb EphemeralClient must be mocked per-test")
 
 
-langchain_huggingface.HuggingFaceEmbeddings = _FakeEmbeddings
 langchain_ollama.ChatOllama = _FakeChatOllama
 langchain_openai.AzureChatOpenAI = _FakeAzureChatOpenAI
 chromadb.AsyncHttpClient = _fake_async_http_client

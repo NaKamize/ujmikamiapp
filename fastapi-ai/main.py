@@ -7,12 +7,14 @@ from ingest import run_ingest
 from api.routes import router
 from config.logging import configure_logging
 from config.settings import settings
+from services.e5_model import load_model
 
 configure_logging()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    load_model()
     await run_ingest()
     yield
 

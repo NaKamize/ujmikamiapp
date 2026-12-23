@@ -1,12 +1,13 @@
 import Markdown from 'markdown-to-jsx';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ChatReadiness } from './chatReadiness';
 import './ChatWidget.css';
 
-const AI_SERVICE_URL = process.env.REACT_APP_AI_SERVICE_URL;
-const REQUEST_TIMEOUT_MS = Number(process.env.REACT_APP_AI_REQUEST_TIMEOUT_MS);
+const REQUEST_TIMEOUT_MS = Number(process.env.REACT_APP_AI_REQUEST_TIMEOUT_MS) || 240_000;
 const OFFLINE_MESSAGE =
   'Notice: The local AI microservice is currently offline. To see this LangGraph agent run locally, clone the repository, run `docker compose up`, and refresh this page.';
 
+type ChatStatus = 'idle' | 'starting' | 'waiting' | 'streaming';
 type ChatRole = 'user' | 'assistant' | 'system';
 
 interface ChatMessage {
@@ -26,18 +27,28 @@ export default function ChatWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
-  const [isWaiting, setIsWaiting] = useState(false);
-  const [isStreaming, setIsStreaming] = useState(false);
+  const [status, setStatus] = useState<ChatStatus>('idle');
+  const busy = status !== 'idle';
 
+  const serviceUrl = process.env.REACT_APP_AI_SERVICE_URL;
+  const [readiness] = useState(() => serviceUrl ? new ChatReadiness(serviceUrl) : null);
+  const activeRequest = useRef<AbortController | null>(null);
   const feedRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
+
+  useEffect(() => {
+    return () => {
+      activeRequest.current?.abort();
+      readiness?.cancel();
+    };
+  }, [readiness]);
 
   useEffect(() => {
     const feed = feedRef.current;
     if (feed && stickToBottomRef.current) {
       feed.scrollTop = feed.scrollHeight;
     }
-  }, [messages, isWaiting]);
+  }, [messages, status]);
 
   function handleFeedScroll() {
     const feed = feedRef.current;
@@ -46,22 +57,61 @@ export default function ChatWidget() {
     stickToBottomRef.current = distanceFromBottom < 48;
   }
 
-  async function sendMessage(query: string) {
-    setMessages((prev) => [...prev, createMessage('user', query)]);
+  function toggleChat() {
+    if (!isOpen && !busy) {
+      readiness?.checkHealth();
+    }
+    setIsOpen(!isOpen);
+  }
 
-    if (!AI_SERVICE_URL) {
-      setMessages((prev) => [...prev, createMessage('system', OFFLINE_MESSAGE)]);
+  function addMessage(role: ChatRole, content: string) {
+    const message = createMessage(role, content);
+    setMessages((previous) => [...previous, message]);
+    return message.id;
+  }
+
+  async function sendMessage(query: string) {
+    addMessage('user', query);
+    if (!readiness) {
+      addMessage('system', OFFLINE_MESSAGE);
       return;
     }
 
     stickToBottomRef.current = true;
-    setIsWaiting(true);
-
+    setStatus('waiting');
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    activeRequest.current = controller;
 
+    const notice = window.setTimeout(() => setStatus('starting'), 1000);
     try {
-      const response = await fetch(`${AI_SERVICE_URL}/api/v1/chat`, {
+      const ready = await readiness.waitUntilReady(controller.signal);
+      window.clearTimeout(notice);
+      if (controller.signal.aborted) return;
+
+      if (!ready) {
+        setInput(query);
+        addMessage('system', 'The assistant is still unavailable. Your question was not sent. Please try again.');
+        return;
+      }
+
+      setStatus('waiting');
+      await requestAnswer(query, controller);
+    } catch {
+      if (controller.signal.aborted) {
+        addMessage('system', 'The response timed out. Please try again.');
+      } else {
+        addMessage('system', 'Could not receive the answer. Please try again.');
+      }
+    } finally {
+      activeRequest.current = null;
+      setStatus('idle');
+    }
+  }
+
+  async function requestAnswer(query: string, controller: AbortController) {
+    const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(`${serviceUrl}/api/v1/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query }),
@@ -72,48 +122,47 @@ export default function ChatWidget() {
         throw new Error(`Request failed with status ${response.status}`);
       }
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let assistantMessageId: number | null = null;
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-
-        const chunk = decoder.decode(value, { stream: true });
-        if (!chunk) continue;
-
-        if (assistantMessageId === null) {
-          setIsWaiting(false);
-          setIsStreaming(true);
-          const message = createMessage('assistant', chunk);
-          assistantMessageId = message.id;
-          setMessages((prev) => [...prev, message]);
-        } else {
-          const id = assistantMessageId;
-          setMessages((prev) =>
-            prev.map((m) => (m.id === id ? { ...m, content: m.content + chunk } : m))
-          );
-        }
-      }
-    } catch {
-      setMessages((prev) => [...prev, createMessage('system', OFFLINE_MESSAGE)]);
+      await displayAnswer(response.body);
     } finally {
-      window.clearTimeout(timeoutId);
-      setIsWaiting(false);
-      setIsStreaming(false);
+      window.clearTimeout(timeout);
     }
+  }
+
+  async function displayAnswer(body: ReadableStream<Uint8Array>) {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let answerId: number | null = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      const chunk = decoder.decode(value, { stream: true });
+      if (!chunk) continue;
+
+      if (answerId === null) {
+        setStatus('streaming');
+        answerId = addMessage('assistant', chunk);
+      } else {
+        appendToMessage(answerId, chunk);
+      }
+    }
+  }
+
+  function appendToMessage(id: number, chunk: string) {
+    setMessages((messages) => messages.map((message) => {
+      if (message.id !== id) return message;
+      return { ...message, content: message.content + chunk };
+    }));
   }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const query = input.trim();
-    if (!query || isWaiting || isStreaming) return;
+    if (!query || busy) return;
     setInput('');
     sendMessage(query);
   }
-
-  const busy = isWaiting || isStreaming;
 
   return (
     <div className="chat-widget">
@@ -144,7 +193,13 @@ export default function ChatWidget() {
               <Markdown>{message.content}</Markdown>
             </div>
           ))}
-          {isWaiting && (
+          {status === 'starting' && (
+            <div className="chat-widget__message chat-widget__message--system" role="status">
+              The AI assistant is starting up. This may take a few minutes.
+              Your question will be sent automatically.
+            </div>
+          )}
+          {status === 'waiting' && (
             <div className="chat-widget__typing" aria-label="Agent is thinking">
               <span />
               <span />
@@ -171,7 +226,7 @@ export default function ChatWidget() {
         type="button"
         className="chat-widget__fab"
         aria-label={isOpen ? 'Close chat' : 'Open chat'}
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={toggleChat}
       >
         {isOpen ? '×' : '💬'}
       </button>
