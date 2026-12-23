@@ -81,15 +81,20 @@ async def test_chroma_health_returns_503_on_failure(monkeypatch):
         response = await client.get("/chroma/health")
 
     assert response.status_code == 503
+    assert response.json() == {"detail": "Service unavailable"}
 
 
-async def test_chat_streams_only_synthesize_response_tokens():
+async def test_chat_streams_only_synthesize_response_tokens(caplog):
+    caplog.set_level("INFO", logger="api.routes")
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.post("/api/v1/chat", json={"query": "What is Jozef's background?"})
 
     assert response.status_code == 200
     assert response.text == "Hello world"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "What is Jozef's background?" not in caplog.text
 
 
 async def test_chat_streams_error_message_on_agent_failure(monkeypatch):
@@ -136,17 +141,14 @@ async def test_chat_rate_limits_after_too_many_requests():
 
 
 async def test_chat_rate_limit_tracks_clients_independently():
-    transport = ASGITransport(app=app)
+    transport = ASGITransport(app=app, client=("192.0.2.1", 5000))
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         for _ in range(settings.chat_rate_limit_requests):
-            response = await client.post(
-                "/api/v1/chat", json={"query": "hi"}, headers={"x-forwarded-for": "1.1.1.1"}
-            )
+            response = await client.post("/api/v1/chat", json={"query": "hi"})
             assert response.status_code == 200
 
-        # A different client IP has its own budget and isn't blocked by the one above.
-        response = await client.post(
-            "/api/v1/chat", json={"query": "hi"}, headers={"x-forwarded-for": "2.2.2.2"}
-        )
+    transport = ASGITransport(app=app, client=("192.0.2.2", 5000))
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post("/api/v1/chat", json={"query": "hi"})
 
     assert response.status_code == 200

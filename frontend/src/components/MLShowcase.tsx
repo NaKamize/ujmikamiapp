@@ -136,7 +136,7 @@ function MLModelCard({ model }: { model: MLModelData }) {
                     href={model.competition_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    style={{ color: 'var(--accent)' }}
+                    className="ml-competition-link"
                   >
                     {model.competition_name}
                   </a>

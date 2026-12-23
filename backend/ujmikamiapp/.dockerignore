@@ -4,4 +4,6 @@ __pycache__/
 *.pyd
 .venv/
 venv/
-.env
+.env*
+*.sqlite3
+media/

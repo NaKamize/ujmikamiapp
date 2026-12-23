@@ -1,4 +1,4 @@
-import Markdown from 'markdown-to-jsx';
+import ChatMarkdown from './ChatMarkdown';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChatReadiness } from './chatReadiness';
 import './ChatWidget.css';
@@ -190,7 +190,9 @@ export default function ChatWidget() {
               key={message.id}
               className={`chat-widget__message chat-widget__message--${message.role}`}
             >
-              <Markdown>{message.content}</Markdown>
+              {message.role === 'user'
+                ? message.content
+                : <ChatMarkdown>{message.content}</ChatMarkdown>}
             </div>
           ))}
           {status === 'starting' && (
@@ -211,6 +213,7 @@ export default function ChatWidget() {
         <form className="chat-widget__composer" onSubmit={handleSubmit}>
           <input
             type="text"
+            maxLength={1000}
             value={input}
             onChange={(event) => setInput(event.target.value)}
             placeholder="Ask a question..."

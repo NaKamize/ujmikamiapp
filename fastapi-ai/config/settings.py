@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,9 +39,10 @@ class Settings(BaseSettings):
 
     cors_allowed_origins: str = "http://localhost:3000"
 
-    chat_max_query_length: int = 1000
-    chat_rate_limit_requests: int = 5
-    chat_rate_limit_window_seconds: float = 60.0
+    trust_azure_ingress: bool = False
+    chat_max_query_length: PositiveInt = 1000
+    chat_rate_limit_requests: PositiveInt = 5
+    chat_rate_limit_window_seconds: PositiveFloat = 60.0
 
     log_level: str = "INFO"
 

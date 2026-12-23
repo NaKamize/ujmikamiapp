@@ -6,7 +6,8 @@ from services.chroma_service import ChromaServiceError
 from services.llm_service import LLMServiceError
 
 
-async def test_retrieve_context_queries_without_intent_filter(monkeypatch):
+async def test_retrieve_context_queries_without_intent_filter(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="agents.nodes")
     state = initial_state("pyspark?")
 
     fake_embeddings = AsyncMock()
@@ -20,6 +21,7 @@ async def test_retrieve_context_queries_without_intent_filter(monkeypatch):
     result = await nodes_module.retrieve_context(state)
 
     assert result["context"] == ["chunk one", "chunk two"]
+    assert "chunk one" not in caplog.text
     _, kwargs = fake_chroma.query.call_args
     assert kwargs["where"] is None
 
