@@ -90,7 +90,11 @@ resource "azurerm_container_app" "fastapi_ai" {
       }
       env {
         name  = "CORS_ALLOWED_ORIGINS"
-        value = "https://zealous-bay-04c9a6603.7.azurestaticapps.net,http://localhost:3000"
+        value = "https://${azurerm_static_web_app.static_sites-ujmikamiapp0.default_host_name}"
+      }
+      env {
+        name  = "TRUST_AZURE_INGRESS"
+        value = "true"
       }
     }
   }

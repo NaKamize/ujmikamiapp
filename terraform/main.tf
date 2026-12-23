@@ -16,11 +16,7 @@ resource "azurerm_container_app" "container_apps-ujmikamiapp_env0" {
     client_certificate_mode = "ignore"
     external_enabled        = true
     target_port             = 8000
-    cors {
-      allowed_headers = ["Content-Type", "Authorization"]
-      allowed_methods = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
-      allowed_origins = ["*"]
-    }
+    # Django applies the origin allowlist to /api/ only.
     traffic_weight {
       latest_revision = true
       percentage      = 100
@@ -63,7 +59,7 @@ resource "azurerm_container_app" "container_apps-ujmikamiapp_env0" {
       }
       env {
         name  = "CORS_ALLOWED_ORIGINS"
-        value = "http://localhost:3000,http://127.0.0.1:3000,https://zealous-bay-04c9a6603.7.azurestaticapps.net"
+        value = "https://${azurerm_static_web_app.static_sites-ujmikamiapp0.default_host_name}"
       }
       env {
         name        = "DATABASE_URL"
@@ -159,13 +155,13 @@ resource "azurerm_storage_container" "containers-media0" {
   container_access_type = "blob"
   name                  = "media"
   storage_account_id    = "/subscriptions/ffaa5a63-e63d-498f-9747-c1deed636ef4/resourceGroups/ujmikamiapp2/providers/Microsoft.Storage/storageAccounts/ujmikamiblob"
-  depends_on = []
+  depends_on            = []
 }
 resource "azurerm_storage_container" "containers-static0" {
   container_access_type = "blob"
   name                  = "static"
   storage_account_id    = "/subscriptions/ffaa5a63-e63d-498f-9747-c1deed636ef4/resourceGroups/ujmikamiapp2/providers/Microsoft.Storage/storageAccounts/ujmikamiblob"
-  depends_on = []
+  depends_on            = []
 }
 resource "azurerm_storage_account_queue_properties" "queue_services-default0" {
   storage_account_id = azurerm_storage_account.storage_accounts-ujmikamiblob0.id
@@ -183,10 +179,10 @@ resource "azurerm_storage_account_queue_properties" "queue_services-default0" {
   }
 }
 resource "azurerm_static_web_app" "static_sites-ujmikamiapp0" {
-  location          = "westeurope"
-  name              = "ujmikamiapp"
-  repository_branch = "main"
-  repository_url    = "https://github.com/NaKamize/ujmikamiapp"
+  location            = "westeurope"
+  name                = "ujmikamiapp"
+  repository_branch   = "main"
+  repository_url      = "https://github.com/NaKamize/ujmikamiapp"
   repository_token    = "unmanaged-see-lifecycle-block"
   resource_group_name = azurerm_resource_group.resource_groups-ujmikamiapp20.name
 
