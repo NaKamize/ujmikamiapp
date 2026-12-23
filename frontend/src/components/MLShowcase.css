@@ -126,6 +126,10 @@
 }
 
 /* Expandable details */
+.ml-competition-link {
+  color: var(--accent);
+}
+
 .ml-details-toggle {
   background: none;
   border: none;
