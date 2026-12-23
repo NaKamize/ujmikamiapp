@@ -1,39 +1,54 @@
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from collections.abc import Callable
+from ipaddress import ip_address
+from threading import Lock
 
 from fastapi import HTTPException, Request
+
 from config.settings import settings
 
 
 class RateLimiter:
-    """Fixed-window request counter: at most `max_requests` per client per
-    `window_seconds`, oldest hits aging out of the window on each call."""
+    """Sliding window per client, shared by the worker's request threads."""
 
     def __init__(
         self,
         max_requests: int,
         window_seconds: float,
         clock: Callable[[], float] = time.monotonic,
+        *,
+        trust_azure_ingress: bool = False,
     ) -> None:
         self._max_requests = max_requests
         self._window_seconds = window_seconds
         self._clock = clock
-        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._trust_azure_ingress = trust_azure_ingress
+        self._lock = Lock()
+        self._hits: OrderedDict[str, deque[float]] = OrderedDict()
 
-    @staticmethod
-    def _client_key(request: Request) -> str:
-        forwarded_for = request.headers.get("x-forwarded-for")
-        if forwarded_for:
-            return forwarded_for.split(",")[0].strip()
+    def _client_key(self, request: Request) -> str:
+        if self._trust_azure_ingress:
+            chain = request.headers.getlist("x-forwarded-for")
+            if chain:
+                try:
+                    return str(ip_address(chain[-1].rsplit(",", 1)[-1].strip()))
+                except ValueError:
+                    pass
         return request.client.host if request.client else "unknown"
 
     def __call__(self, request: Request) -> None:
         key = self._client_key(request)
-        now = self._clock()
-        hits = self._hits[key]
+        with self._lock:
+            self._record(key, self._clock())
 
-        while hits and now - hits[0] > self._window_seconds:
+    def _record(self, key: str, now: float) -> None:
+        cutoff = now - self._window_seconds
+        while self._hits and next(iter(self._hits.values()))[-1] <= cutoff:
+            self._hits.popitem(last=False)
+
+        hits = self._hits.setdefault(key, deque())
+        while hits and hits[0] <= cutoff:
             hits.popleft()
 
         if len(hits) >= self._max_requests:
@@ -45,12 +60,14 @@ class RateLimiter:
             )
 
         hits.append(now)
+        self._hits.move_to_end(key)
 
 
 def _build_chat_rate_limiter() -> RateLimiter:
     return RateLimiter(
         max_requests=settings.chat_rate_limit_requests,
         window_seconds=settings.chat_rate_limit_window_seconds,
+        trust_azure_ingress=settings.trust_azure_ingress,
     )
 
 
