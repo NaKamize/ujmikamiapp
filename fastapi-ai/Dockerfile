@@ -13,6 +13,14 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 
 RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-m3')"
 
+# Keep the vectors outside /app because Docker Compose mounts the source there.
+ENV EMBEDDINGS_FILE=/opt/portfolio-embeddings.json
+COPY config/ config/
+COPY services/ services/
+COPY data/ data/
+COPY ingest.py .
+RUN HF_HUB_OFFLINE=1 python ingest.py --precompute
+
 COPY . .
 
 EXPOSE 8000
